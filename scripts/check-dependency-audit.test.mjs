@@ -10,6 +10,41 @@ const now = Date.parse("2026-09-16T00:00:00Z");
 const options = { now, allowBrowserExceptions: true };
 const require = createRequire(import.meta.url);
 
+test("i18next resource merges preserve inherited built-in functions", () => {
+  // Isolate the advisory payload: an affected release corrupts process-wide
+  // built-ins, including ones used by the test runner itself.
+  const script = [
+    'import assert from "node:assert/strict";',
+    'import i18next from "i18next";',
+    'for (const key of ["hasOwnProperty", "toString", "valueOf"]) {',
+    '  const instance = i18next.createInstance();',
+    '  await instance.init({ lng: "en", resources: { en: { translation: {} } } });',
+    '  instance.addResourceBundle("en", "translation", { [key]: { call: "corrupted" } }, true, true);',
+    '  assert.equal(Object.prototype.hasOwnProperty.call({}, "test"), false);',
+    '  assert.equal(Object.prototype.toString.call({}), "[object Object]");',
+    '  const value = {}; assert.equal(Object.prototype.valueOf.call(value), value);',
+    '}',
+  ].join("\n");
+  execFileSync(process.execPath, ["--input-type=module", "--eval", script], {
+    cwd: new URL("../", import.meta.url),
+    stdio: "pipe",
+  });
+});
+
+test("patched i18next preserves Dynamic locale setup, interpolation and pluralization", async () => {
+  const { Locale } = await import("@dynamic-labs/locale");
+  const instance = Locale.setup({
+    en: { security_regression: { items_one: "{{count}} wallet", items_other: "{{count}} wallets" } },
+  });
+  if (!instance.isInitialized) await new Promise((resolve) => instance.on("initialized", resolve));
+  assert.equal(Locale.getInstance(), instance);
+  assert.equal(instance.t("dyn_account_exists.connect", { socialOauth: "GitHub" }), "Connect with GitHub");
+  assert.equal(instance.t("security_regression.items", { count: 1 }), "1 wallet");
+  assert.equal(instance.t("security_regression.items", { count: 2 }), "2 wallets");
+  await instance.changeLanguage("fr");
+  assert.equal(instance.t("dyn_account_exists.connect", { socialOauth: "GitHub" }), "Connect with GitHub");
+});
+
 test("patched Zod preserves wallet RPC, theme and response validation", async () => {
   const walletEntry = require.resolve("@reown/appkit-wallet");
   const schemas = await import(pathToFileURL(path.resolve(path.dirname(walletEntry), "../src/W3mFrameSchema.js")));
