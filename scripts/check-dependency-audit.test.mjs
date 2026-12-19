@@ -62,18 +62,17 @@ test("patched Zod preserves wallet RPC, theme and response validation", async ()
   assert.equal(frameEvent.safeParse({ type: "@w3m-frame/RPC_REQUEST_ERROR", payload: { message: 123 } }).success, false);
 });
 
-test("patched ESM query parser preserves encoded WalletConnect pairing parameters", async () => {
-  const queryString = (await import("query-string")).default;
-  const values = queryString.parse("label=Alice%20%26%20Bob&relay-protocol=irn&symKey=ab%2Fcd");
-  assert.equal(values.label, "Alice & Bob");
-  assert.equal(values["relay-protocol"], "irn");
-  assert.equal(values.symKey, "ab/cd");
+test("WalletConnect preserves encoded pairing parameters", () => {
   const connector = createRequire(require.resolve("@dynamic-labs/wallet-connect"));
   const { formatUri, parseUri } = connector("@walletconnect/utils");
   const pairing = {
     topic: "a".repeat(64), version: 2, symKey: "b".repeat(64),
     relay: { protocol: "irn" },
   };
+  const encoded = parseUri(`wc:${pairing.topic}@2?relay-label=Alice%20%26%20Bob&relay-protocol=irn&symKey=ab%2Fcd`);
+  assert.equal(encoded.relay.label, "Alice & Bob");
+  assert.equal(encoded.relay.protocol, "irn");
+  assert.equal(encoded.symKey, "ab/cd");
   const parsed = parseUri(formatUri(pairing));
   assert.equal(parsed.topic, pairing.topic);
   assert.equal(parsed.symKey, pairing.symKey);
